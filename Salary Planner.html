@@ -12,7 +12,7 @@ body{background:var(--bg);color:var(--fg);font:16px/1.45 Inter,system-ui,sans-se
 main{max-width:520px;margin:0 auto;padding-block:16px 40px;display:grid;gap:14px}
 h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif;margin:0}
 h1{font-size:22px}h2{font-size:16px}.big{font-size:34px}
-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 button,input,select{font:inherit;color:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:10px;min-width:0;width:100%;box-sizing:border-box}
 button{cursor:pointer}button[aria-pressed="true"],.go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -24,24 +24,45 @@ label{display:grid;gap:4px;font-size:14px}
 [hidden]{display:none!important}
 .month{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;text-align:center;gap:8px}
 .acts{display:flex;gap:6px}
+nav button{padding:10px 4px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%;box-sizing:border-box;min-height:80px}
 .x{width:auto;padding:4px 10px;font-size:13px}
 </style>
 <main>
 <h1>Salary Planner</h1>
 <nav>
 <button id="t-home" aria-pressed="true">My month</button>
+<button id="t-dash" aria-pressed="false">Dashboard</button>
 <button id="t-add" aria-pressed="false">Add spend</button>
 <button id="t-set" aria-pressed="false">My details</button>
 </nav>
 <div id="status" class="muted" role="status">Loading your saved details…</div>
 
+<div class="month" id="monthbar"><button id="prev" aria-label="Previous month">‹</button><h2 id="mname"></h2><button id="next" aria-label="Next month">›</button></div>
+
 <section id="home" style="display:grid;gap:14px">
-  <div class="month"><button id="prev" aria-label="Previous month">‹</button><h2 id="mname"></h2><button id="next" aria-label="Next month">›</button></div>
   <div class="card"><div class="muted">Money left to spend</div><div class="big" id="left"></div><div id="split" style="display:grid;gap:4px"></div><div class="muted" id="goal"></div></div>
   <div class="card"><div class="row" style="align-items:center"><h2>Emergency fund</h2><button type="button" class="x" id="fundbtn" aria-controls="fund" aria-expanded="true">Hide</button></div><div id="fund" style="display:grid;gap:8px"></div></div>
   <div class="card"><h2>Spend</h2><div id="buckets" style="display:grid;gap:12px"></div></div>
   <div class="card"><h2>Save and invest</h2><div id="grow" style="display:grid;gap:8px"></div></div>
   <div class="card"><h2>Entries this month</h2><div id="list" style="display:grid;gap:8px"></div></div>
+</section>
+
+<section id="dash" style="display:none;gap:14px" hidden>
+  <div class="card"><h2>This month</h2><div id="totals" style="display:grid;gap:8px"></div></div>
+  <div class="card"><h2>Where the money went</h2><div id="cats" style="display:grid;gap:10px"></div></div>
+  <div class="card"><h2>Last 6 months</h2><div style="overflow-x:auto"><table id="six"></table></div></div>
+  <div class="card"><h2>Excel and backup</h2>
+    <button type="button" class="go" id="xlsx">Download Excel (.xlsx)</button>
+    <button type="button" id="excel">Download CSV</button>
+    <button type="button" id="backup">Backup my data</button>
+    <label>Restore: choose a backup file<input type="file" id="file" accept=".json,.txt,application/json"></label>
+    <label>Or paste backup text<textarea id="paste"></textarea></label>
+    <button type="button" id="restore">Restore</button>
+    <div id="msg" class="muted" role="status"></div>
+  </div>
 </section>
 
 <form id="add" class="card" hidden>
@@ -67,6 +88,7 @@ label{display:grid;gap:4px;font-size:14px}
   <button class="go">Save details</button>
 </form>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const rs=n=>(n<0?'-':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
@@ -140,10 +162,95 @@ function meter(name,used,max,overClass){
   const bar=el('div',null,'bar'),i=el('i',null,over?'over':'');i.style.width=(max?mn(100,used/max*100):used?100:0)+'%';bar.append(i);w.append(bar);
   return w;
 }
+function totalsFor(items){
+  const o={spent:0,saved:0,invested:0,cats:{}};
+  (items||[]).forEach(i=>{const b=bucket(i.cat);if(b==='sav')o.saved+=i.amt;else if(b==='inv')o.invested+=i.amt;else if(b!=='out'){o.spent+=i.amt;o.cats[i.cat]=(o.cats[i.cat]||0)+i.amt}});
+  return o;
+}
+function renderDash(s){
+  const o=totalsFor(months[key(view)]),S=+s.sal||0;
+  const T=$('totals');T.textContent='';
+  const rest=S-o.spent-o.saved-o.invested;
+  [['Salary',S],['Spent',o.spent],['Saved',o.saved],['Invested',o.invested]].forEach(([n,v])=>T.append(row(n,rs(v))));
+  T.append(row('Salary not yet used',rs(rest),rest<0?'bad':''),row('Emergency fund',rs(balance(s))));
+  const C=$('cats');C.textContent='';
+  const list=Object.entries(o.cats).sort((a,b)=>b[1]-a[1]);
+  if(!list.length)C.append(el('div','No spending entries this month.','muted'));
+  list.forEach(([n,v])=>{const w=el('div');w.style.display='grid';w.style.gap='4px';w.append(row(n,rs(v)));const bar=el('div',null,'bar'),i=el('i');i.style.width=(v/list[0][1]*100)+'%';bar.append(i);w.append(bar);C.append(w)});
+  const tb=$('six');tb.textContent='';
+  const line=(cells,tag)=>{const tr=el('tr');cells.forEach(c=>tr.append(el(tag,c)));tb.append(tr)};
+  line(['Month','Spent','Saved','Invested'],'th');
+  for(let n=5;n>=0;n--){const d=new Date(view.getFullYear(),view.getMonth()-n,1),m=totalsFor(months[key(d)]);line([d.toLocaleDateString('en-IN',{month:'short',year:'2-digit'}),rs(m.spent),rs(m.saved),rs(m.invested)],'td')}
+}
+const say=m=>{$('msg').textContent=m};
+const allEntries=()=>Object.values(months).flat().slice().sort((a,b)=>a.date.localeCompare(b.date));
+// a leading = + - @ would run as a formula in Excel
+const csvCell=v=>{let x=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"'};
+const csvText=()=>'\ufeff'+[['Date','Month','Category','Amount','Note']].concat(allEntries().map(i=>[i.date,i.date.slice(0,7),i.cat,i.amt,i.note||''])).map(r=>r.map((v,n)=>n===3&&typeof v==='number'?v:csvCell(v)).join(',')).join('\r\n');
+let dl=null;
+async function offer(filename,data,label){
+  if(dl){
+    try{await dl.save({filename,data});say(label+' file saved.');return}
+    catch(e){if(e&&e.code==='declined'){say('Download cancelled.');return}}
+  }
+  $('paste').value=data;$('paste').select();
+  try{await navigator.clipboard.writeText(data);say('Could not download here. The text was copied; paste it into a note.')}
+  catch(e){say('Could not download here. Select the text in the box and copy it.')}
+}
+$('excel').onclick=()=>{if(!canSave)return say('Please wait for your data to load.');if(!allEntries().length)return say('There are no entries to export yet.');offer('salary-entries.csv',csvText(),'CSV')};
+function workbook(){
+  const wb=XLSX.utils.book_new();
+  const rows=[['Date','Category','Amount (₹)','Note']].concat(allEntries().map(i=>{const [y,m,d]=i.date.split('-');return [Date.UTC(y,m-1,d)/864e5+25569,i.cat,i.amt,i.note||'']}));
+  const a=XLSX.utils.aoa_to_sheet(rows);
+  for(let r=1;r<rows.length;r++)a['A'+(r+1)].z='dd-mmm-yyyy';
+  a['!cols']=[{wch:13},{wch:24},{wch:12},{wch:30}];
+  XLSX.utils.book_append_sheet(wb,a,'Entries');
+  const keys=Object.keys(months).filter(k=>months[k].length).sort();
+  const b=XLSX.utils.aoa_to_sheet([['Month','Spent','Saved','Invested']].concat(keys.map(k=>{const o=totalsFor(months[k]);return [k,o.spent,o.saved,o.invested]})));
+  b['!cols']=[{wch:10},{wch:12},{wch:12},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,b,'Monthly summary');
+  return XLSX.write(wb,{type:'array',bookType:'xlsx'});
+}
+$('xlsx').onclick=async()=>{
+  if(!canSave)return say('Please wait for your data to load.');
+  if(!allEntries().length)return say('There are no entries to export yet.');
+  if(!window.XLSX||!dl)return say('Excel download is not available here. Use Download CSV.');
+  try{await dl.save({filename:'salary-entries.xlsx',data:workbook()});say('Excel file saved.')}
+  catch(e){say(e&&e.code==='declined'?'Download cancelled.':'Excel download did not work here. Use Download CSV.')}
+};
+$('backup').onclick=()=>{if(!canSave)return say('Please wait for your data to load.');offer('salary-backup.json',JSON.stringify({app:'salary-planner',v:1,settings,entries:allEntries()}),'Backup')};
+$('file').onchange=async()=>{const f=$('file').files[0];if(f){$('paste').value=await f.text();say('File loaded. Tap Restore.')}};
+let armed=false;
+$('paste').oninput=$('file').onclick=()=>{armed=false;$('restore').textContent='Restore'};
+function parseBackup(text){
+  const d=JSON.parse(text);
+  if(!d||d.app!=='salary-planner'||!Array.isArray(d.entries))throw new Error('bad');
+  const entries=d.entries.filter(i=>i&&typeof i.id==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(i.date)&&typeof i.cat==='string'&&i.cat&&Number.isFinite(i.amt)&&i.amt>0)
+    .map(i=>({id:i.id.slice(0,40),date:i.date,cat:i.cat.slice(0,30),amt:i.amt,note:String(i.note||'').slice(0,60),...(Number.isFinite(i.at)?{at:i.at}:{})}));
+  let set=null;
+  if(d.settings&&typeof d.settings==='object'){set={};['sal','cur','oth','emi','ess','fix','inv','months','curAt'].forEach(f=>{const v=d.settings[f];if(v!==undefined&&v!==''&&Number.isFinite(+v))set[f]=f==='curAt'?+v:String(v);else if(f!=='curAt')set[f]=''})}
+  return {entries,set};
+}
+$('restore').onclick=async()=>{
+  if(!canSave)return say('Please wait for your data to load.');
+  let d;try{d=parseBackup($('paste').value)}catch(e){return say('That is not a Salary Planner backup. Choose the backup file or paste all of its text.')}
+  if(!armed){armed=true;$('restore').textContent='Tap again to restore';return say('This adds '+d.entries.length+' entries and replaces My details with the backup.')}
+  armed=false;$('restore').textContent='Restore';
+  const touched=new Set();
+  d.entries.forEach(i=>{
+    Object.keys(months).forEach(k=>{const at=months[k].findIndex(e=>e.id===i.id);if(at>=0){months[k].splice(at,1);touched.add(k)}});
+    const k=i.date.slice(0,7);(months[k]=months[k]||[]).push(i);touched.add(k);
+  });
+  touched.forEach(k=>write(k,{items:months[k]}));
+  if(d.set){settings=d.set;write('settings',settings);fillForm()}
+  $('paste').value='';$('file').value='';render();say('Restored '+d.entries.length+' entries.');
+};
+function fillForm(){Object.keys(settings).forEach(f=>{if($(f))$(f).value=settings[f]})}
 function render(){
   const s=settings||EXAMPLE,k=key(view),items=months[k];
   // the month's plan uses the balance at the start of that month
   const p=plan({...s,cur:balance(s,k)}),fund=fundCard(s);
+  renderDash(s);
   $('mname').textContent=view.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
   const spent={},mine={};
   (items||[]).forEach(i=>{let b=bucket(i.cat);if(b==='other'){mine[i.cat]=(mine[i.cat]||0)+i.amt;b='life'}spent[b]=(spent[b]||0)+i.amt});
@@ -191,12 +298,13 @@ function render(){
   });
 }
 function tab(name){
-  ['home','add','set'].forEach(n=>{const on=n===name;$('t-'+n).setAttribute('aria-pressed',on);$(n).hidden=!on;if(n==='home')$(n).style.display=on?'grid':'none'});
+  ['home','dash','add','set'].forEach(n=>{const on=n===name;$('t-'+n).setAttribute('aria-pressed',on);$(n).hidden=!on;if(n==='home'||n==='dash')$(n).style.display=on?'grid':'none'});
+  $('monthbar').hidden=!(name==='home'||name==='dash');
 }
 function showFund(on){$('fund').hidden=!on;$('fund').style.display=on?'grid':'none';$('fundbtn').textContent=on?'Hide':'Show';$('fundbtn').setAttribute('aria-expanded',on)}
 $('fundbtn').onclick=()=>{const on=$('fund').hidden;showFund(on);try{localStorage.setItem('sp-fund-hidden',on?'':'1')}catch(e){}};
 try{showFund(!localStorage.getItem('sp-fund-hidden'))}catch(e){}
-['home','add','set'].forEach(n=>$('t-'+n).onclick=()=>{if(n!=='add'&&editing)stopEdit();tab(n)});
+['home','dash','add','set'].forEach(n=>$('t-'+n).onclick=()=>{if(n!=='add'&&editing)stopEdit();tab(n)});
 async function go(step){
   view=new Date(view.getFullYear(),view.getMonth()+step,1);render();
   try{await loadMonth(key(view));render()}catch(e){$('status').textContent='Could not load that month. Try again.'}
@@ -250,7 +358,8 @@ render();
 (async()=>{
   try{
     if(window.claude&&claude.use){
-      const [d,u]=await Promise.all([claude.use('db'),claude.use('user')]);
+      const [d,u,f]=await Promise.all([claude.use('db'),claude.use('user'),claude.use('downloads')]);
+      dl=f;
       const id=u&&await u.id();
       if(d&&id){db=d;base=d.collection('data/users/'+id)}
     }
