@@ -47,6 +47,7 @@ textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);b
   <div class="card"><div class="row" style="align-items:center"><h2>Emergency fund</h2><button type="button" class="x" id="fundbtn" aria-controls="fund" aria-expanded="true">Hide</button></div><div id="fund" style="display:grid;gap:8px"></div></div>
   <div class="card"><h2>Spend</h2><div id="buckets" style="display:grid;gap:12px"></div></div>
   <div class="card"><h2>Save and invest</h2><div id="grow" style="display:grid;gap:8px"></div></div>
+  <div class="card" id="goalcard"><h2>Investment by goal</h2><div id="goals" style="display:grid;gap:12px"></div></div>
   <div class="card"><h2>Entries this month</h2><div id="list" style="display:grid;gap:8px"></div></div>
 </section>
 
@@ -57,6 +58,7 @@ textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);b
   <div class="card"><h2>Excel and backup</h2>
     <button type="button" class="go" id="xlsx">Download Excel (.xlsx)</button>
     <button type="button" id="excel">Download CSV</button>
+    <button type="button" id="copyx">Copy for Excel (paste into a sheet)</button>
     <button type="button" id="backup">Backup my data</button>
     <label>Restore: choose a backup file<input type="file" id="file" accept=".json,.txt,application/json"></label>
     <label>Or paste backup text<textarea id="paste"></textarea></label>
@@ -70,6 +72,7 @@ textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);b
   <label>Category<select id="cat"></select></label>
   <label id="otherwrap" hidden>Where did the money go?<input id="other" maxlength="30" list="others" placeholder="For example, Medicine or Gift"></label>
   <datalist id="others"></datalist>
+  <label id="goalwrap" hidden>Which goal?<select id="goalsel"><option value="short">Goals within 3 years (FD / RD)</option><option value="long" selected>Long term, 5+ years (index fund SIP)</option><option value="retire">Retirement (PPF / NPS)</option></select></label>
   <label>Date<input id="date" type="date" required></label>
   <label>Note (optional)<input id="note" maxlength="60"></label>
   <button class="go" id="submit">Add entry</button>
@@ -84,6 +87,11 @@ textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);b
   <label>Rent, food, bills and travel per month (₹)<input id="ess" type="number" min="0" inputmode="numeric" placeholder="Blank = 60% of salary"></label>
   <label>Insurance, fees and other fixed costs (₹)<input id="fix" type="number" min="0" inputmode="numeric"></label>
   <label>Already investing per month (₹)<input id="inv" type="number" min="0" inputmode="numeric"></label>
+  <label>Which goal is that for?<select id="invGoal"><option value="short">Goals within 3 years (FD / RD)</option><option value="long" selected>Long term, 5+ years (index fund SIP)</option><option value="retire">Retirement (PPF / NPS)</option></select></label>
+  <div class="muted">Split of new investment by goal (must total 100). A sample start, not advice.</div>
+  <label>Within 3 years, %<input id="g1" type="number" min="0" max="100" value="30"></label>
+  <label>5 years or more, %<input id="g2" type="number" min="0" max="100" value="50"></label>
+  <label>Retirement, %<input id="g3" type="number" min="0" max="100" value="20"></label>
   <label>Emergency fund target<select id="months"><option value="3">3 months of essentials</option><option value="6" selected>6 months of essentials</option></select></label>
   <button class="go">Save details</button>
 </form>
@@ -93,6 +101,7 @@ textarea{font:13px ui-monospace,monospace;color:inherit;background:var(--card);b
 const $=id=>document.getElementById(id);
 const rs=n=>(n<0?'-':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
 const CATS={Rent:'ess',Groceries:'ess',Household:'ess',Utilities:'ess',Transport:'ess','EMI':'due','Insurance or fees':'due','Family support':'fam','Unexpected':'buf',Shopping:'life','Eating out':'life',Entertainment:'life',Investment:'inv',Saving:'sav','Used emergency savings':'out'};
+const GOALS={short:'Goals within 3 years (FD / RD)',long:'Long term, 5+ years (index fund SIP)',retire:'Retirement (PPF / NPS)'};
 const R=Math.round,mn=Math.min,mx=Math.max;
 function plan(s){
   const S=+s.sal||0,cur=+s.cur||0,emi=+s.emi||0,fix=+s.fix||0,ex=+s.inv||0,m=+s.months||6;
@@ -162,13 +171,14 @@ function meter(name,used,max,overClass){
   const bar=el('div',null,'bar'),i=el('i',null,over?'over':'');i.style.width=(max?mn(100,used/max*100):used?100:0)+'%';bar.append(i);w.append(bar);
   return w;
 }
-function totalsFor(items){
-  const o={spent:0,saved:0,invested:0,cats:{}};
+const autoInv=k=>{if(!settings)return 0;const from=settings.invFrom||key(now);return k>=from&&k<=key(now)?+settings.inv||0:0};
+function totalsFor(items,k){
+  const o={spent:0,saved:0,invested:autoInv(k),cats:{}};
   (items||[]).forEach(i=>{const b=bucket(i.cat);if(b==='sav')o.saved+=i.amt;else if(b==='inv')o.invested+=i.amt;else if(b!=='out'){o.spent+=i.amt;o.cats[i.cat]=(o.cats[i.cat]||0)+i.amt}});
   return o;
 }
 function renderDash(s){
-  const o=totalsFor(months[key(view)]),S=+s.sal||0;
+  const o=totalsFor(months[key(view)],key(view)),S=+s.sal||0;
   const T=$('totals');T.textContent='';
   const rest=S-o.spent-o.saved-o.invested;
   [['Salary',S],['Spent',o.spent],['Saved',o.saved],['Invested',o.invested]].forEach(([n,v])=>T.append(row(n,rs(v))));
@@ -180,7 +190,7 @@ function renderDash(s){
   const tb=$('six');tb.textContent='';
   const line=(cells,tag)=>{const tr=el('tr');cells.forEach(c=>tr.append(el(tag,c)));tb.append(tr)};
   line(['Month','Spent','Saved','Invested'],'th');
-  for(let n=5;n>=0;n--){const d=new Date(view.getFullYear(),view.getMonth()-n,1),m=totalsFor(months[key(d)]);line([d.toLocaleDateString('en-IN',{month:'short',year:'2-digit'}),rs(m.spent),rs(m.saved),rs(m.invested)],'td')}
+  for(let n=5;n>=0;n--){const d=new Date(view.getFullYear(),view.getMonth()-n,1),m=totalsFor(months[key(d)],key(d));line([d.toLocaleDateString('en-IN',{month:'short',year:'2-digit'}),rs(m.spent),rs(m.saved),rs(m.invested)],'td')}
 }
 const say=m=>{$('msg').textContent=m};
 const allEntries=()=>Object.values(months).flat().slice().sort((a,b)=>a.date.localeCompare(b.date));
@@ -189,24 +199,25 @@ const csvCell=v=>{let x=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(x))x="'"+x;r
 const csvText=()=>'\ufeff'+[['Date','Month','Category','Amount','Note']].concat(allEntries().map(i=>[i.date,i.date.slice(0,7),i.cat,i.amt,i.note||''])).map(r=>r.map((v,n)=>n===3&&typeof v==='number'?v:csvCell(v)).join(',')).join('\r\n');
 let dl=null;
 async function offer(filename,data,label){
+  let why=dl?'':'downloads not available in this view';
   if(dl){
     try{await dl.save({filename,data});say(label+' file saved.');return}
-    catch(e){if(e&&e.code==='declined'){say('Download cancelled.');return}}
+    catch(e){if(e&&e.code==='declined'){say('Download cancelled.');return}why=(e&&e.code)||'unknown'}
   }
   $('paste').value=data;$('paste').select();
-  try{await navigator.clipboard.writeText(data);say('Could not download here. The text was copied; paste it into a note.')}
-  catch(e){say('Could not download here. Select the text in the box and copy it.')}
+  try{await navigator.clipboard.writeText(data);say('Could not download here ('+why+'). The text was copied; paste it into a note.')}
+  catch(e){say('Could not download here ('+why+'). Select the text in the box and copy it.')}
 }
 $('excel').onclick=()=>{if(!canSave)return say('Please wait for your data to load.');if(!allEntries().length)return say('There are no entries to export yet.');offer('salary-entries.csv',csvText(),'CSV')};
 function workbook(){
   const wb=XLSX.utils.book_new();
-  const rows=[['Date','Category','Amount (₹)','Note']].concat(allEntries().map(i=>{const [y,m,d]=i.date.split('-');return [Date.UTC(y,m-1,d)/864e5+25569,i.cat,i.amt,i.note||'']}));
+  const rows=[['Date','Category','Amount (₹)','Note','Goal']].concat(allEntries().map(i=>{const [y,m,d]=i.date.split('-');return [Date.UTC(y,m-1,d)/864e5+25569,i.cat,i.amt,i.note||'',GOALS[i.goal]||'']}));
   const a=XLSX.utils.aoa_to_sheet(rows);
   for(let r=1;r<rows.length;r++)a['A'+(r+1)].z='dd-mmm-yyyy';
   a['!cols']=[{wch:13},{wch:24},{wch:12},{wch:30}];
   XLSX.utils.book_append_sheet(wb,a,'Entries');
-  const keys=Object.keys(months).filter(k=>months[k].length).sort();
-  const b=XLSX.utils.aoa_to_sheet([['Month','Spent','Saved','Invested']].concat(keys.map(k=>{const o=totalsFor(months[k]);return [k,o.spent,o.saved,o.invested]})));
+  const keys=[...new Set([...Object.keys(months),key(now)])].filter(k=>(months[k]||[]).length||autoInv(k)).sort();
+  const b=XLSX.utils.aoa_to_sheet([['Month','Spent','Saved','Invested']].concat(keys.map(k=>{const o=totalsFor(months[k],k);return [k,o.spent,o.saved,o.invested]})));
   b['!cols']=[{wch:10},{wch:12},{wch:12},{wch:12}];
   XLSX.utils.book_append_sheet(wb,b,'Monthly summary');
   return XLSX.write(wb,{type:'array',bookType:'xlsx'});
@@ -218,6 +229,15 @@ $('xlsx').onclick=async()=>{
   try{await dl.save({filename:'salary-entries.xlsx',data:workbook()});say('Excel file saved.')}
   catch(e){say(e&&e.code==='declined'?'Download cancelled.':'Excel download did not work here. Use Download CSV.')}
 };
+$('copyx').onclick=async()=>{
+  if(!canSave)return say('Please wait for your data to load.');
+  if(!allEntries().length)return say('There are no entries to copy yet.');
+  const clean=v=>{const x=String(v).replace(/[\t\r\n]+/g,' ');return /^[=+\-@]/.test(x)?"'"+x:x};
+  const text=[['Date','Category','Goal','Amount','Note']].concat(allEntries().map(i=>[i.date,clean(i.cat),i.goal?GOALS[i.goal]:'',i.amt,clean(i.note||'')])).map(r=>r.join('\t')).join('\n');
+  $('paste').value=text;$('paste').select();
+  try{await navigator.clipboard.writeText(text);say('Copied. Open Excel, click cell A1 and paste.')}
+  catch(e){say('Select the text in the box, copy it, then paste into Excel.')}
+};
 $('backup').onclick=()=>{if(!canSave)return say('Please wait for your data to load.');offer('salary-backup.json',JSON.stringify({app:'salary-planner',v:1,settings,entries:allEntries()}),'Backup')};
 $('file').onchange=async()=>{const f=$('file').files[0];if(f){$('paste').value=await f.text();say('File loaded. Tap Restore.')}};
 let armed=false;
@@ -226,9 +246,11 @@ function parseBackup(text){
   const d=JSON.parse(text);
   if(!d||d.app!=='salary-planner'||!Array.isArray(d.entries))throw new Error('bad');
   const entries=d.entries.filter(i=>i&&typeof i.id==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(i.date)&&typeof i.cat==='string'&&i.cat&&Number.isFinite(i.amt)&&i.amt>0)
-    .map(i=>({id:i.id.slice(0,40),date:i.date,cat:i.cat.slice(0,30),amt:i.amt,note:String(i.note||'').slice(0,60),...(Number.isFinite(i.at)?{at:i.at}:{})}));
+    .map(i=>({id:i.id.slice(0,40),date:i.date,cat:i.cat.slice(0,30),amt:i.amt,note:String(i.note||'').slice(0,60),...(Object.prototype.hasOwnProperty.call(GOALS,i.goal)?{goal:i.goal}:{}),...(Number.isFinite(i.at)?{at:i.at}:{})}));
   let set=null;
-  if(d.settings&&typeof d.settings==='object'){set={};['sal','cur','oth','emi','ess','fix','inv','months','curAt'].forEach(f=>{const v=d.settings[f];if(v!==undefined&&v!==''&&Number.isFinite(+v))set[f]=f==='curAt'?+v:String(v);else if(f!=='curAt')set[f]=''})}
+  if(d.settings&&typeof d.settings==='object'){set={};['sal','cur','oth','emi','ess','fix','inv','months','g1','g2','g3','curAt'].forEach(f=>{const v=d.settings[f];if(v!==undefined&&v!==''&&Number.isFinite(+v))set[f]=f==='curAt'?+v:String(v);else if(f!=='curAt'&&!/^g\d$/.test(f))set[f]=''});
+    if(Object.prototype.hasOwnProperty.call(GOALS,d.settings.invGoal))set.invGoal=d.settings.invGoal;
+    if(/^\d{4}-\d{2}$/.test(d.settings.invFrom))set.invFrom=d.settings.invFrom}
   return {entries,set};
 }
 $('restore').onclick=async()=>{
@@ -254,6 +276,7 @@ function render(){
   $('mname').textContent=view.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
   const spent={},mine={};
   (items||[]).forEach(i=>{let b=bucket(i.cat);if(b==='other'){mine[i.cat]=(mine[i.cat]||0)+i.amt;b='life'}spent[b]=(spent[b]||0)+i.amt});
+  const auto=autoInv(k);if(auto)spent.inv=(spent.inv||0)+auto;
   let extraOut=mx(0,(spent.inv||0)-p.inv)+mx(0,(spent.sav||0)-p.sav);
   const cut={};
   ['life','buf','fam'].forEach(b=>{const c=mn(extraOut,mx(0,p[b]-(spent[b]||0)));if(c>0){cut[b]=c;p[b]-=c;extraOut-=c}});
@@ -281,6 +304,15 @@ function render(){
     w.append(el('div',done<max?rs(max-done)+' still to '+verb+' this month.':done>max?rs(done-max)+' more than planned.':'Done for this month.','muted'));
     G.append(w);
   });
+  if(auto)G.append(el('div','Includes '+rs(auto)+' you already invest, counted automatically. Do not log it again.','muted'));
+  const gc=$('goals');gc.textContent='';
+  const pc=[+s.g1,+s.g2].map((v,n)=>Number.isFinite(v)&&s['g'+(n+1)]!==''&&s['g'+(n+1)]!=null?v:[30,50][n]);
+  const a1=R(p.inv*pc[0]/100),alloc={short:a1,long:mn(p.inv-a1,R(p.inv*pc[1]/100))};alloc.retire=p.inv-a1-alloc.long;
+  const done={};(items||[]).filter(i=>bucket(i.cat)==='inv').forEach(i=>{const g=GOALS[i.goal]?i.goal:'none';done[g]=(done[g]||0)+i.amt});
+  if(auto){const g=GOALS[s.invGoal]?s.invGoal:'long';done[g]=(done[g]||0)+auto}
+  Object.entries(GOALS).forEach(([g,n])=>{if(alloc[g]||done[g])gc.append(meter(n,done[g]||0,alloc[g],''))});
+  if(done.none)gc.append(row('No goal chosen (edit the entry)',rs(done.none)));
+  $('goalcard').hidden=!gc.childNodes.length;
   if(p.sav+p.inv>0)G.append(row('Total allotted',rs(p.sav+p.inv)));
   if(!p.full&&p.inv>0)G.append(el('div','Your emergency fund is not full. Consider pausing or reducing this investment until it is.','muted'));
   if(!p.full&&!p.inv)G.append(el('div','Investment starts after the emergency fund is full.','muted'));
@@ -315,13 +347,13 @@ const OTHER='Others (type your own)';
 const today=()=>key(now)+'-'+pad(now.getDate());
 $('date').value=today();
 let editing=null;
-function showOther(){const on=$('cat').value===OTHER;$('otherwrap').hidden=!on;$('other').required=on}
+function showOther(){$('goalwrap').hidden=$('cat').value!=='Investment';const on=$('cat').value===OTHER;$('otherwrap').hidden=!on;$('other').required=on}
 $('cat').onchange=showOther;
 function clearForm(){$('amt').value='';$('note').value='';$('other').value='';$('date').value=today();$('cat').selectedIndex=0;showOther()}
 function stopEdit(){editing=null;$('submit').textContent='Add entry';$('cancel').hidden=true;clearForm()}
 function startEdit(k,it){
   editing={k,id:it.id};
-  $('amt').value=it.amt;$('date').value=it.date;$('note').value=it.note||'';
+  $('amt').value=it.amt;$('date').value=it.date;$('note').value=it.note||'';$('goalsel').value=GOALS[it.goal]?it.goal:'long';
   const custom=bucket(it.cat)==='other';$('cat').value=custom?OTHER:it.cat;$('other').value=custom?it.cat:'';showOther();
   $('submit').textContent='Save changes';$('cancel').hidden=false;tab('add');window.scrollTo(0,0);
 }
@@ -339,6 +371,7 @@ $('add').onsubmit=async e=>{
   try{await loadMonth(k)}catch(err){$('status').textContent='Could not load that month, so nothing was saved.';return}
   const old=editing&&months[editing.k].find(i=>i.id===editing.id);
   const item={id:old?old.id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date,cat,amt,note:$('note').value.trim()};
+  if(cat==='Investment')item.goal=$('goalsel').value;
   if(old){if(old.at)item.at=old.at}else item.at=Date.now();
   if(old){
     months[editing.k]=months[editing.k].filter(i=>i.id!==old.id);
@@ -350,7 +383,10 @@ $('add').onsubmit=async e=>{
 $('set').onsubmit=e=>{
   e.preventDefault();
   if(!canSave){$('status').textContent='Not ready to save yet. Please wait.';return}
-  const s={};['sal','cur','oth','emi','ess','fix','inv','months'].forEach(f=>s[f]=$(f).value);
+  const s={};['sal','cur','oth','emi','ess','fix','inv','months','g1','g2','g3'].forEach(f=>s[f]=$(f).value);
+  if(+s.g1+(+s.g2)+(+s.g3)!==100){$('status').textContent='The three goal percentages must add to 100.';window.scrollTo(0,0);return}
+  s.invGoal=$('invGoal').value;
+  s.invFrom=settings&&+settings.inv===+s.inv&&settings.invFrom?settings.invFrom:key(now);
   s.curAt=settings&&+settings.cur===+s.cur?settings.curAt||0:Date.now();
   settings=s;write('settings',s);render();tab('home');
 };
