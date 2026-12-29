@@ -1,0 +1,269 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Salary Planner</title>
+<meta name="claude:search" content="A simple monthly salary planner and expense tracker. Enter take-home pay, savings and EMI to see how much to spend, save and invest, then log each spend and see what is left. A budgeting app for rupees.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+/* one narrow column: month, money left, plan, add */
+:root{--bg:#eef3f1;--card:#fff;--fg:#14231f;--muted:#566b65;--line:#d5e0dc;--accent:#0f6b57;--on:#fff;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1715;--card:#18231f;--fg:#e6efec;--muted:#9db1ab;--line:#2c3b36;--accent:#5fc7a9;--on:#06201a;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1715;--card:#18231f;--fg:#e6efec;--muted:#9db1ab;--line:#2c3b36;--accent:#5fc7a9;--on:#06201a;--bad:#ff8a80;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 Inter,system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:520px;margin:0 auto;padding-block:16px 40px;display:grid;gap:14px}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif;margin:0}
+h1{font-size:22px}h2{font-size:16px}.big{font-size:34px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+button,input,select{font:inherit;color:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:10px;min-width:0;width:100%;box-sizing:border-box}
+button{cursor:pointer}button[aria-pressed="true"],.go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:10px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted);font-size:14px}.bad{color:var(--bad)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}.bar i.over{background:var(--bad)}
+label{display:grid;gap:4px;font-size:14px}
+[hidden]{display:none!important}
+.month{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;text-align:center;gap:8px}
+.acts{display:flex;gap:6px}
+.x{width:auto;padding:4px 10px;font-size:13px}
+</style>
+<main>
+<h1>Salary Planner</h1>
+<nav>
+<button id="t-home" aria-pressed="true">My month</button>
+<button id="t-add" aria-pressed="false">Add spend</button>
+<button id="t-set" aria-pressed="false">My details</button>
+</nav>
+<div id="status" class="muted" role="status">Loading your saved details…</div>
+
+<section id="home" style="display:grid;gap:14px">
+  <div class="month"><button id="prev" aria-label="Previous month">‹</button><h2 id="mname"></h2><button id="next" aria-label="Next month">›</button></div>
+  <div class="card"><div class="muted">Money left to spend</div><div class="big" id="left"></div><div id="split" style="display:grid;gap:4px"></div><div class="muted" id="goal"></div></div>
+  <div class="card"><div class="row" style="align-items:center"><h2>Emergency fund</h2><button type="button" class="x" id="fundbtn" aria-controls="fund" aria-expanded="true">Hide</button></div><div id="fund" style="display:grid;gap:8px"></div></div>
+  <div class="card"><h2>Spend</h2><div id="buckets" style="display:grid;gap:12px"></div></div>
+  <div class="card"><h2>Save and invest</h2><div id="grow" style="display:grid;gap:8px"></div></div>
+  <div class="card"><h2>Entries this month</h2><div id="list" style="display:grid;gap:8px"></div></div>
+</section>
+
+<form id="add" class="card" hidden>
+  <label>Amount (₹)<input id="amt" type="number" min="1" step="any" inputmode="decimal" required></label>
+  <label>Category<select id="cat"></select></label>
+  <label id="otherwrap" hidden>Where did the money go?<input id="other" maxlength="30" list="others" placeholder="For example, Medicine or Gift"></label>
+  <datalist id="others"></datalist>
+  <label>Date<input id="date" type="date" required></label>
+  <label>Note (optional)<input id="note" maxlength="60"></label>
+  <button class="go" id="submit">Add entry</button>
+  <button type="button" id="cancel" hidden>Cancel editing</button>
+</form>
+
+<form id="set" class="card" hidden>
+  <label>Monthly take-home salary (₹)<input id="sal" type="number" min="0" inputmode="numeric"></label>
+  <label>Emergency fund saved so far (₹)<input id="cur" type="number" min="0" inputmode="numeric"></label>
+  <label>Other savings, not for emergencies (₹)<input id="oth" type="number" min="0" inputmode="numeric"></label>
+  <label>Monthly EMI and debt payments (₹)<input id="emi" type="number" min="0" inputmode="numeric"></label>
+  <label>Rent, food, bills and travel per month (₹)<input id="ess" type="number" min="0" inputmode="numeric" placeholder="Blank = 60% of salary"></label>
+  <label>Insurance, fees and other fixed costs (₹)<input id="fix" type="number" min="0" inputmode="numeric"></label>
+  <label>Already investing per month (₹)<input id="inv" type="number" min="0" inputmode="numeric"></label>
+  <label>Emergency fund target<select id="months"><option value="3">3 months of essentials</option><option value="6" selected>6 months of essentials</option></select></label>
+  <button class="go">Save details</button>
+</form>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const rs=n=>(n<0?'-':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
+const CATS={Rent:'ess',Groceries:'ess',Household:'ess',Utilities:'ess',Transport:'ess','EMI':'due','Insurance or fees':'due','Family support':'fam','Unexpected':'buf',Shopping:'life','Eating out':'life',Entertainment:'life',Investment:'inv',Saving:'sav','Used emergency savings':'out'};
+const R=Math.round,mn=Math.min,mx=Math.max;
+function plan(s){
+  const S=+s.sal||0,cur=+s.cur||0,emi=+s.emi||0,fix=+s.fix||0,ex=+s.inv||0,m=+s.months||6;
+  const need=s.ess===''||s.ess==null?R(S*.6):+s.ess;
+  const E=mn(need,S),D=mn(emi,S-E),X=mn(fix,S-E-D),short=mx(0,need+emi+fix-S);
+  const buf=mn(R(S*.05),S-E-D-X),target=need*m,full=target>0&&cur>=target,ok=S>0&&emi/S<=.4;
+  const pool=S-E-D-X-buf,slot=R(pool*(full?.45:(need>0&&cur/need<3)?.55:.45));
+  const EF=full?0:mn(slot,target-cur),redir=full&&ok?slot:0,F=mn(R(S*.05),pool-EF-redir);
+  const A=pool-EF-redir-F,extra=mx(0,mn(ex-redir,A));
+  const OS=mn(mx(0,R(S*.15)-EF-redir-extra),R((A-extra)*.6)),L=mn(A-extra-OS,R(S*.2)),sur=A-extra-OS-L;
+  const inv=redir+extra+(full&&ok?R(sur*.5):0),U=sur-(inv-redir-extra);
+  return {S,need,short,target,full,ok,emiHigh:S>0&&!ok,ess:E,due:D+X,fam:F,buf,life:L,ef:EF,sav:EF+OS+U,inv};
+}
+const EXAMPLE={sal:30000,cur:0,emi:0,ess:'',fix:'',inv:'',months:6};
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date();
+let settings=null,view=new Date(now.getFullYear(),now.getMonth(),1),months={},db=null,base=null,canSave=false,queue=Promise.resolve();
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem('sp-'+k))}catch(e){return null}};
+async function read(k){
+  if(!db)return lsGet(k);
+  const snap=await base.doc(k).get();
+  return snap.exists?JSON.parse(JSON.stringify(snap.data())):null;
+}
+function write(k,data){
+  const copy=JSON.parse(JSON.stringify(data));
+  queue=queue.then(async()=>{
+    if(db)await base.doc(k).set(copy);else localStorage.setItem('sp-'+k,JSON.stringify(copy));
+    $('status').textContent=db?'Saved':'Saved on this device only';
+  }).catch(()=>{$('status').textContent='Could not save. Check your connection and try again.'});
+}
+async function loadMonth(k){
+  if(months[k])return;
+  const d=await read(k);
+  if(!months[k])months[k]=(d&&d.items)||[];
+}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function row(a,b,cls){const r=el('div',null,'row');r.append(el('span',a),el('strong',b,cls));return r}
+// typed savings, plus Saving entries (minus withdrawals) added after that figure was typed
+const addedAt=i=>i.at||parseInt(String(i.id).slice(0,-4),36)||0;
+function balance(s,before){
+  let b=+s.cur||0;
+  Object.entries(months).forEach(([k,items])=>{
+    if(before&&k>=before)return;
+    items.forEach(i=>{if(addedAt(i)<=(+s.curAt||0))return;if(i.cat==='Saving')b+=i.amt;else if(i.cat==='Used emergency savings')b-=i.amt});
+  });
+  return mx(0,b);
+}
+function fundCard(s){
+  const p=plan({...s,cur:balance(s)}),have=balance(s),done=p.target>0&&have>=p.target,gap=mx(0,p.target-have);
+  const F=$('fund');F.textContent='';
+  const bar=el('div',null,'bar'),i=el('i');i.style.width=(p.target?mn(100,have/p.target*100):0)+'%';bar.append(i);
+  F.append(row('Status',done?'Done ✓':'Not done yet'),row('Saved so far',rs(have)+' of '+rs(p.target)),bar);
+  if(p.need>0)F.append(row('Months of essentials covered',(Math.floor(have/p.need*10)/10).toFixed(1)));
+  if(!done&&p.target>0){
+    F.append(row('Still needed',rs(gap)));
+    if(p.ef>0)F.append(row('Months to go at this pace',String(Math.ceil(gap/p.ef))));
+  }
+  if(+s.oth>0)F.append(el('div','Other savings of '+rs(+s.oth)+' are not counted here.','muted'));
+  return {p,done};
+}
+const bucket=c=>Object.prototype.hasOwnProperty.call(CATS,c)?CATS[c]:'other';
+function meter(name,used,max,overClass){
+  const w=el('div');w.style.display='grid';w.style.gap='4px';
+  const over=overClass&&used>max;
+  w.append(row(name,rs(used)+' of '+rs(max),over?'bad':''));
+  const bar=el('div',null,'bar'),i=el('i',null,over?'over':'');i.style.width=(max?mn(100,used/max*100):used?100:0)+'%';bar.append(i);w.append(bar);
+  return w;
+}
+function render(){
+  const s=settings||EXAMPLE,k=key(view),items=months[k];
+  // the month's plan uses the balance at the start of that month
+  const p=plan({...s,cur:balance(s,k)}),fund=fundCard(s);
+  $('mname').textContent=view.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+  const spent={},mine={};
+  (items||[]).forEach(i=>{let b=bucket(i.cat);if(b==='other'){mine[i.cat]=(mine[i.cat]||0)+i.amt;b='life'}spent[b]=(spent[b]||0)+i.amt});
+  let extraOut=mx(0,(spent.inv||0)-p.inv)+mx(0,(spent.sav||0)-p.sav);
+  const cut={};
+  ['life','buf','fam'].forEach(b=>{const c=mn(extraOut,mx(0,p[b]-(spent[b]||0)));if(c>0){cut[b]=c;p[b]-=c;extraOut-=c}});
+  const parts=[['Essentials','ess'],['EMI and fixed costs','due'],['Family support','fam'],['Surprises (buffer)','buf'],['Fun and others','life']].filter(([n,b])=>p[b]||spent[b]).map(([n,b])=>[n,p[b]-(spent[b]||0)]);
+  if(extraOut>0)parts.push(['Extra not covered by spare money',-extraOut]);
+  const left=parts.reduce((a,[n,v])=>a+v,0);
+  const sp=$('split');sp.textContent='';parts.forEach(([n,v])=>{const r=row(n,rs(v),v<0?'bad':'');r.classList.add('muted');sp.append(r)});
+  $('left').textContent=rs(left);$('left').className='big'+(left<0?' bad':'');
+  $('goal').textContent=(!settings?'Example for a ₹30,000 salary. Open My details to use yours. ':'')+
+    (p.short>0?'Your fixed costs are '+rs(p.short)+' more than your salary.':p.emiHigh?'Debt is high. Avoid new loans and clear it first.':p.full?'Your emergency fund is full. You can invest.':fund.done?'Emergency fund reached. Investing starts from next month.':'Next goal: an emergency fund of '+rs(p.target)+'.');
+  const B=$('buckets');B.textContent='';
+  [['Essentials','ess'],['EMI and fixed costs','due'],['Family support','fam'],['Surprises (buffer)','buf'],['Spending money (fun and others)','life']].forEach(([n,b])=>{
+    const used=spent[b]||0,max=p[b];
+    if(!used&&!max&&!cut[b])return;
+    const w=meter(n,used,max,'bad');
+    if(used>max)w.append(el('div','Over by '+rs(used-max)+'.','muted bad'));
+    if(cut[b])w.append(el('div',rs(cut[b])+' moved to extra investing or saving.','muted'));
+    if(b==='life')Object.entries(mine).forEach(([name,v])=>w.append(row(name,rs(v),'')));
+    B.append(w);
+  });
+  const G=$('grow');G.textContent='';
+  [[p.full?'Saving':'Emergency fund saving',p.sav,spent.sav||0,'save'],['Investment',p.inv,spent.inv||0,'invest']].forEach(([n,max,done,verb])=>{
+    if(!max&&!done)return;
+    const w=meter(n,done,max,'');
+    w.append(el('div',done<max?rs(max-done)+' still to '+verb+' this month.':done>max?rs(done-max)+' more than planned.':'Done for this month.','muted'));
+    G.append(w);
+  });
+  if(p.sav+p.inv>0)G.append(row('Total allotted',rs(p.sav+p.inv)));
+  if(!p.full&&p.inv>0)G.append(el('div','Your emergency fund is not full. Consider pausing or reducing this investment until it is.','muted'));
+  if(!p.full&&!p.inv)G.append(el('div','Investment starts after the emergency fund is full.','muted'));
+  const names=$('others');names.textContent='';
+  [...new Set(Object.values(months).flat().map(i=>i.cat).filter(c=>bucket(c)==='other'))].forEach(c=>names.append(el('option',c)));
+  const L=$('list');L.textContent='';
+  if(!items)L.append(el('div','Loading…','muted'));
+  else if(!items.length)L.append(el('div','No entries yet. Tap Add spend to record one.','muted'));
+  else items.slice().sort((a,b)=>b.date.localeCompare(a.date)).forEach(it=>{
+    const r=el('div',null,'row'),t=el('span',it.date.slice(8)+' · '+it.cat+(it.note?' · '+it.note:'')+' · '+rs(it.amt)),x=el('button','Delete','x');
+    t.style.minWidth='0';t.style.overflowWrap='anywhere';
+    x.onclick=()=>{if(!canSave)return;if(x.textContent==='Delete'){x.textContent='Tap to confirm';return}if(editing&&editing.id===it.id)stopEdit();months[k]=months[k].filter(e=>e.id!==it.id);write(k,{items:months[k]});render()};
+    const ed=el('button','Edit','x'),acts=el('div',null,'acts');ed.onclick=()=>startEdit(k,it);
+    acts.append(ed,x);r.append(t,acts);L.append(r);
+  });
+}
+function tab(name){
+  ['home','add','set'].forEach(n=>{const on=n===name;$('t-'+n).setAttribute('aria-pressed',on);$(n).hidden=!on;if(n==='home')$(n).style.display=on?'grid':'none'});
+}
+function showFund(on){$('fund').hidden=!on;$('fund').style.display=on?'grid':'none';$('fundbtn').textContent=on?'Hide':'Show';$('fundbtn').setAttribute('aria-expanded',on)}
+$('fundbtn').onclick=()=>{const on=$('fund').hidden;showFund(on);try{localStorage.setItem('sp-fund-hidden',on?'':'1')}catch(e){}};
+try{showFund(!localStorage.getItem('sp-fund-hidden'))}catch(e){}
+['home','add','set'].forEach(n=>$('t-'+n).onclick=()=>{if(n!=='add'&&editing)stopEdit();tab(n)});
+async function go(step){
+  view=new Date(view.getFullYear(),view.getMonth()+step,1);render();
+  try{await loadMonth(key(view));render()}catch(e){$('status').textContent='Could not load that month. Try again.'}
+}
+$('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
+const OTHER='Others (type your own)';
+[...Object.keys(CATS),OTHER].forEach(c=>$('cat').append(el('option',c)));
+const today=()=>key(now)+'-'+pad(now.getDate());
+$('date').value=today();
+let editing=null;
+function showOther(){const on=$('cat').value===OTHER;$('otherwrap').hidden=!on;$('other').required=on}
+$('cat').onchange=showOther;
+function clearForm(){$('amt').value='';$('note').value='';$('other').value='';$('date').value=today();$('cat').selectedIndex=0;showOther()}
+function stopEdit(){editing=null;$('submit').textContent='Add entry';$('cancel').hidden=true;clearForm()}
+function startEdit(k,it){
+  editing={k,id:it.id};
+  $('amt').value=it.amt;$('date').value=it.date;$('note').value=it.note||'';
+  const custom=bucket(it.cat)==='other';$('cat').value=custom?OTHER:it.cat;$('other').value=custom?it.cat:'';showOther();
+  $('submit').textContent='Save changes';$('cancel').hidden=false;tab('add');window.scrollTo(0,0);
+}
+$('cancel').onclick=()=>{stopEdit();tab('home')};
+$('add').onsubmit=async e=>{
+  e.preventDefault();
+  if(!canSave){$('status').textContent='Not ready to save yet. Please wait.';return}
+  const amt=+$('amt').value,date=$('date').value,k=date.slice(0,7);
+  let cat=$('cat').value;
+  if(cat===OTHER){
+    const typed=$('other').value.trim();
+    cat=Object.keys(CATS).find(c=>c.toLowerCase()===typed.toLowerCase())||typed;
+  }
+  if(!(amt>0)||!date||!cat)return;
+  try{await loadMonth(k)}catch(err){$('status').textContent='Could not load that month, so nothing was saved.';return}
+  const old=editing&&months[editing.k].find(i=>i.id===editing.id);
+  const item={id:old?old.id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date,cat,amt,note:$('note').value.trim()};
+  if(old){if(old.at)item.at=old.at}else item.at=Date.now();
+  if(old){
+    months[editing.k]=months[editing.k].filter(i=>i.id!==old.id);
+    if(editing.k!==k)write(editing.k,{items:months[editing.k]});
+  }
+  months[k].push(item);write(k,{items:months[k]});
+  const [y,m]=k.split('-');view=new Date(+y,+m-1,1);stopEdit();render();tab('home');
+};
+$('set').onsubmit=e=>{
+  e.preventDefault();
+  if(!canSave){$('status').textContent='Not ready to save yet. Please wait.';return}
+  const s={};['sal','cur','oth','emi','ess','fix','inv','months'].forEach(f=>s[f]=$(f).value);
+  s.curAt=settings&&+settings.cur===+s.cur?settings.curAt||0:Date.now();
+  settings=s;write('settings',s);render();tab('home');
+};
+render();
+(async()=>{
+  try{
+    if(window.claude&&claude.use){
+      const [d,u]=await Promise.all([claude.use('db'),claude.use('user')]);
+      const id=u&&await u.id();
+      if(d&&id){db=d;base=d.collection('data/users/'+id)}
+    }
+    const s=await read('settings');
+    let keys=[];
+    if(db){const all=await base.get();keys=all.docs.map(d=>d.id)}
+    else{try{keys=Object.keys(localStorage).map(x=>x.slice(3))}catch(e){}}
+    for(const k of keys)if(/^\d{4}-\d{2}$/.test(k))await loadMonth(k);
+    await loadMonth(key(view));
+    if(s){settings=s;Object.keys(s).forEach(f=>{if($(f))$(f).value=s[f]})}
+    canSave=true;$('status').textContent=db?'':'Entries are saved on this device only.';render();
+  }catch(e){$('status').textContent='Could not load your saved details. Reload the page to try again.'}
+})();
+</script>
+
+</body></html>
